@@ -21,6 +21,11 @@ newUsage=(
     "ejemplo: /nueva QA | Lab 3 | tarea | 10/12/2026 11:45 pm | 5"
 )
 
+courseUsage=(
+    "uso: /curso nombre | alias1,alias2 (alias opcional)\n"
+    "ejemplo: /curso Aseguramiento de la Calidad del Software | QA"
+)
+
 def onlyOwner(func):
     """ decorador que ignora a cualquiera que no sea el dueño """
     @wraps(func)
@@ -36,18 +41,40 @@ async def start(update:Update,context:ContextTypes.DEFAULT_TYPE):
 
 @onlyOwner
 async def addCourseCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
-    """ comando /curso nombre """
-    name=" ".join(context.args)
-    if not name:return await update.message.reply_text("uso: /curso nombre del curso")
-    db.addCourse(name)
-    await update.message.reply_text(f"curso guardado: {name}")
+    """ comando /curso nombre | alias1,alias2 """
+    raw=update.message.text.split(" ",1)
+    if len(raw)<2:return await update.message.reply_text(courseUsage)
+    parts=[p.strip() for p in raw[1].split("|")]
+    if not parts[0]:return await update.message.reply_text(courseUsage)
+    aliases=parseAliases(parts[1]) if len(parts)>1 else []
+    courseId=db.addCourse(parts[0])
+    added=[a for a in aliases if db.addAlias(courseId,a)]
+    text=f"curso guardado: {parts[0]}"
+    if added:text+="\nalias: "+", ".join(added)
+    if len(added)<len(aliases):text+="\nalgunos alias ya existian y no se agregaron"
+    await update.message.reply_text(text)
+
+@onlyOwner
+async def addAliasCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /alias curso | alias1,alias2 """
+    raw=update.message.text.split(" ",1)
+    parts=[p.strip() for p in raw[1].split("|")] if len(raw)>1 else []
+    if len(parts)<2:return await update.message.reply_text("uso: /alias curso | alias1,alias2\nejemplo: /alias Aseguramiento | QA")
+    course,error=resolveCourse(parts[0])
+    if error:return await update.message.reply_text(error)
+    aliases=parseAliases(parts[1])
+    added=[a for a in aliases if db.addAlias(course["id"],a)]
+    text=f"{course['name']}: alias agregados: "+(", ".join(added) if added else "ninguno")
+    if len(added)<len(aliases):text+="\nalgunos alias ya existian y no se agregaron"
+    await update.message.reply_text(text)
 
 @onlyOwner
 async def listCoursesCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     """ comando /cursos """
     courses=db.getCourses()
     if not courses:return await update.message.reply_text("no hay cursos, agrega uno con /curso")
-    await update.message.reply_text("tus cursos:\n"+"\n".join(f"- {c['name']}" for c in courses))
+    lines=[f"- {c['name']}"+(f" ({c['aliases']})" if c["aliases"] else "") for c in courses]
+    await update.message.reply_text("tus cursos:\n"+"\n".join(lines))
 
 @onlyOwner
 async def newAssignmentCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
@@ -59,20 +86,19 @@ async def newAssignmentCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     courseText,title,categoryText,dateText=parts[:4]
     weight=parsing.parseWeight(parts[4]) if len(parts)>4 else None
 
-    # buscar el curso
-    courses=db.findCourses(courseText)
-    if not courses:return await update.message.reply_text(f"no encontre el curso '{courseText}', agregalo con /curso")
-    if len(courses)>1:return await update.message.reply_text("curso ambiguo: "+", ".join(c["name"] for c in courses))
+    # buscar el curso (por nombre o alias)
+    course,error=resolveCourse(courseText)
+    if error:return await update.message.reply_text(error)
 
     # interpretar categoria y fecha
     category=parsing.parseCategory(categoryText)
     date=parsing.parseDate(dateText)
     if date is None:return await update.message.reply_text(f"no entendi la fecha '{dateText}'")
 
-    assignmentId=db.addAssignment(courses[0]["id"],title,category,date.strftime("%Y-%m-%d %H:%M"),weight)
+    assignmentId=db.addAssignment(course["id"],title,category,date.strftime("%Y-%m-%d %H:%M"),weight)
     weightText=f" ({weight:g}%)" if weight is not None else ""
     await update.message.reply_text(
-        f"guardado #{assignmentId}\n{courses[0]['name']} - {title}{weightText}\n{category} - {parsing.formatDate(date)}"
+        f"guardado #{assignmentId}\n{course['name']} - {title}{weightText}\n{category} - {parsing.formatDate(date)}"
     )
 
 @onlyOwner
@@ -95,12 +121,24 @@ async def doneCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     if db.markDone(int(context.args[0]))==0:return await update.message.reply_text("no existe esa entrega")
     await update.message.reply_text("marcada como hecha")
 
+def parseAliases(text):
+    """ convierte 'QA, Calidad' en una lista limpia """
+    return [a.strip() for a in text.split(",") if a.strip()]
+
+def resolveCourse(text):
+    """ devuelve (curso,mensaje de error) segun la busqueda """
+    courses=db.findCourses(text)
+    if not courses:return None,f"no encontre el curso '{text}', agregalo con /curso"
+    if len(courses)>1:return None,"curso ambiguo: "+", ".join(c["name"] for c in courses)
+    return courses[0],None
+
 def main():
     """ punto de entrada del bot """
     db.initDb()
     app=Application.builder().token(token).build()
     app.add_handler(CommandHandler("start",start))
     app.add_handler(CommandHandler("curso",addCourseCmd))
+    app.add_handler(CommandHandler("alias",addAliasCmd))
     app.add_handler(CommandHandler("cursos",listCoursesCmd))
     app.add_handler(CommandHandler("nueva",newAssignmentCmd))
     app.add_handler(CommandHandler("lista",listPendingCmd))

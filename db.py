@@ -19,6 +19,12 @@ def initDb():
                 name TEXT NOT NULL UNIQUE COLLATE NOCASE
             );
 
+            CREATE TABLE IF NOT EXISTS courseAliases(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                courseId INTEGER NOT NULL REFERENCES courses(id),
+                alias TEXT NOT NULL UNIQUE COLLATE NOCASE
+            );
+
             CREATE TABLE IF NOT EXISTS assignments(
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 courseId INTEGER NOT NULL REFERENCES courses(id),
@@ -40,21 +46,41 @@ def initDb():
         """)
 
 def addCourse(name):
-    """ agrega un curso (si ya existe lo ignora) """
+    """ agrega un curso (si ya existe lo ignora) y devuelve su id """
     with getConnection() as conn:
         conn.execute("INSERT OR IGNORE INTO courses(name) VALUES(?)",(name.strip(),))
+        return conn.execute("SELECT id FROM courses WHERE name=?",(name.strip(),)).fetchone()["id"]
+
+def addAlias(courseId,alias):
+    """ agrega un alias a un curso, devuelve False si ya existia """
+    with getConnection() as conn:
+        cur=conn.execute("INSERT OR IGNORE INTO courseAliases(courseId,alias) VALUES(?,?)",(courseId,alias.strip()))
+        return cur.rowcount>0
 
 def getCourses():
-    """ devuelve todos los cursos """
+    """ devuelve los cursos con sus alias en una sola cadena """
     with getConnection() as conn:
-        return conn.execute("SELECT * FROM courses ORDER BY name").fetchall()
+        return conn.execute("""
+            SELECT c.id,c.name,GROUP_CONCAT(a.alias,', ') AS aliases
+            FROM courses c LEFT JOIN courseAliases a ON a.courseId=c.id
+            GROUP BY c.id ORDER BY c.name
+        """).fetchall()
 
 def findCourses(text):
-    """ busca cursos por nombre exacto o parcial """
+    """ busca cursos por nombre o alias, primero exacto y luego parcial """
+    text=text.strip()
     with getConnection() as conn:
-        exact=conn.execute("SELECT * FROM courses WHERE name=?",(text.strip(),)).fetchall()
+        exact=conn.execute("""
+            SELECT DISTINCT c.* FROM courses c
+            LEFT JOIN courseAliases a ON a.courseId=c.id
+            WHERE c.name=? OR a.alias=?
+        """,(text,text)).fetchall()
         if exact:return exact
-        return conn.execute("SELECT * FROM courses WHERE name LIKE ?",(f"%{text.strip()}%",)).fetchall()
+        return conn.execute("""
+            SELECT DISTINCT c.* FROM courses c
+            LEFT JOIN courseAliases a ON a.courseId=c.id
+            WHERE c.name LIKE ? OR a.alias LIKE ?
+        """,(f"%{text}%",f"%{text}%")).fetchall()
 
 def addAssignment(courseId,title,category,dueAt,weight=None):
     """ guarda una entrega y devuelve su id """
