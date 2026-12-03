@@ -9,6 +9,12 @@ categoryWords={
     "tarea":["tarea","lab","foro","lectura","video","resumen","ensayo","asignacion"]
 }
 
+weekdays=["lunes","martes","miércoles","jueves","viernes","sábado","domingo"]
+
+def formatDate(date):
+    """ formato de fecha para mostrar, con dia de la semana """
+    return f"{weekdays[date.weekday()]} "+date.strftime("%d/%m/%Y %I:%M %p")
+
 def removeAccents(text):
     """ quita las tildes de un texto """
     return "".join(c for c in unicodedata.normalize("NFD",text) if unicodedata.category(c)!="Mn")
@@ -25,7 +31,7 @@ def parseDate(text):
     settings={"DATE_ORDER":"DMY","PREFER_DATES_FROM":"future"}
     date=dateparser.parse(text,languages=["es"],settings=settings)
     if date is None:return None
-    hasTime=re.search(r"\d{1,2}:\d{2}|\d\s*(am|pm|a\.m|p\.m)",text.lower())
+    hasTime=re.search(r"\d{1,2}:\d{2}|\d\s*(am|pm|a\.m|p\.m)|en\s+\d+\s*(minuto|hora)",text.lower())
     if not hasTime:date=date.replace(hour=23,minute=59)
     return date.replace(second=0,microsecond=0)
 
@@ -33,7 +39,3 @@ def parseWeight(text):
     """ convierte '15' o '15%' en numero, o None si no sirve """
     try:return float(text.replace("%","").strip())
     except ValueError:return None
-
-def formatDate(date):
-    """ formato de fecha para mostrar """
-    return date.strftime("%d/%m/%Y %I:%M %p")

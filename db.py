@@ -43,6 +43,14 @@ def initDb():
                 date TEXT NOT NULL,
                 reason TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS reminders(
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                assignmentId INTEGER NOT NULL REFERENCES assignments(id),
+                remindAt TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                sent INTEGER NOT NULL DEFAULT 0
+            );
         """)
 
 def addCourse(name):
@@ -105,3 +113,34 @@ def markDone(assignmentId):
     with getConnection() as conn:
         cur=conn.execute("UPDATE assignments SET done=1 WHERE id=?",(assignmentId,))
         return cur.rowcount
+
+def addReminders(assignmentId,items):
+    """ guarda los avisos de una entrega, items es una lista de (fecha,tipo) """
+    rows=[(assignmentId,remindAt.strftime("%Y-%m-%d %H:%M"),kind) for remindAt,kind in items]
+    with getConnection() as conn:
+        conn.executemany("INSERT INTO reminders(assignmentId,remindAt,kind) VALUES(?,?,?)",rows)
+
+def getDueReminders(nowText):
+    """ avisos que ya tocan y no se han enviado """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT r.id,r.kind,a.title,a.category,a.dueAt,a.weight,a.done,c.name AS course
+            FROM reminders r
+            JOIN assignments a ON a.id=r.assignmentId
+            JOIN courses c ON c.id=a.courseId
+            WHERE r.sent=0 AND r.remindAt<=?
+            ORDER BY r.remindAt
+        """,(nowText,)).fetchall()
+
+def markReminderSent(reminderId):
+    """ marca un aviso como enviado """
+    with getConnection() as conn:
+        conn.execute("UPDATE reminders SET sent=1 WHERE id=?",(reminderId,))
+
+def getAssignmentsWithoutReminders():
+    """ entregas pendientes que nunca tuvieron avisos """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT a.id,a.category,a.dueAt FROM assignments a
+            WHERE a.done=0 AND NOT EXISTS(SELECT 1 FROM reminders r WHERE r.assignmentId=a.id)
+        """).fetchall()

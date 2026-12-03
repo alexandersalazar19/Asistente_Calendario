@@ -7,6 +7,7 @@ from telegram import Update
 from telegram.ext import Application,CommandHandler,ContextTypes
 import db
 import parsing
+import reminders
 
 load_dotenv()
 token=os.getenv("TELEGRAM_TOKEN")
@@ -95,10 +96,15 @@ async def newAssignmentCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     date=parsing.parseDate(dateText)
     if date is None:return await update.message.reply_text(f"no entendi la fecha '{dateText}'")
 
+    # guardar la entrega y programar sus avisos
     assignmentId=db.addAssignment(course["id"],title,category,date.strftime("%Y-%m-%d %H:%M"),weight)
+    items=reminders.buildReminders(category,date)
+    db.addReminders(assignmentId,items)
+
     weightText=f" ({weight:g}%)" if weight is not None else ""
     await update.message.reply_text(
-        f"guardado #{assignmentId}\n{course['name']} - {title}{weightText}\n{category} - {parsing.formatDate(date)}"
+        f"guardado #{assignmentId}\n{course['name']} - {title}{weightText}\n"
+        f"{category} - {parsing.formatDate(date)}\n\n{describeReminders(items)}"
     )
 
 @onlyOwner
@@ -132,9 +138,46 @@ def resolveCourse(text):
     if len(courses)>1:return None,"curso ambiguo: "+", ".join(c["name"] for c in courses)
     return courses[0],None
 
+def describeReminders(items):
+    """ resume en texto los avisos programados """
+    dayDates=[remindAt.strftime("%d/%m") for remindAt,kind in items if kind!="hour"]
+    hasHour=any(kind=="hour" for remindAt,kind in items)
+    parts=[]
+    if dayDates:parts.append(f"{reminders.reminderHour}:00 am de los dias "+", ".join(dayDates))
+    if hasHour:parts.append(f"{reminders.hoursBefore} hora antes")
+    return "avisos: "+" y ".join(parts) if parts else "sin avisos (la fecha esta muy cerca)"
+
+def buildReminderText(r,due):
+    """ arma el texto de un aviso """
+    days=int(r["kind"].split(":")[1]) if r["kind"]!="hour" else 0
+    when="falta 1 hora" if r["kind"]=="hour" else ("es mañana" if days==1 else f"faltan {days} dias")
+    weightText=f"\npeso: {r['weight']:g}%" if r["weight"] is not None else ""
+    return f"⏰ {when}\n[{r['category']}] {r['course']} - {r['title']}\n{parsing.formatDate(due)}{weightText}"
+
+def fillMissingReminders():
+    """ genera avisos para entregas viejas que no tienen """
+    for a in db.getAssignmentsWithoutReminders():
+        due=datetime.strptime(a["dueAt"],"%Y-%m-%d %H:%M")
+        db.addReminders(a["id"],reminders.buildReminders(a["category"],due))
+
+async def checkReminders(context:ContextTypes.DEFAULT_TYPE):
+    """ revisa cada minuto si hay avisos por enviar """
+    now=datetime.now()
+    for r in db.getDueReminders(now.strftime("%Y-%m-%d %H:%M")):
+        due=datetime.strptime(r["dueAt"],"%Y-%m-%d %H:%M")
+
+        # si ya esta hecha o ya vencio, se descarta sin enviar
+        if r["done"] or due<now:
+            db.markReminderSent(r["id"])
+            continue
+
+        await context.bot.send_message(chat_id=ownerId,text=buildReminderText(r,due))
+        db.markReminderSent(r["id"])
+
 def main():
     """ punto de entrada del bot """
     db.initDb()
+    fillMissingReminders()
     app=Application.builder().token(token).build()
     app.add_handler(CommandHandler("start",start))
     app.add_handler(CommandHandler("curso",addCourseCmd))
@@ -143,6 +186,7 @@ def main():
     app.add_handler(CommandHandler("nueva",newAssignmentCmd))
     app.add_handler(CommandHandler("lista",listPendingCmd))
     app.add_handler(CommandHandler("hecho",doneCmd))
+    app.job_queue.run_repeating(checkReminders,interval=60,first=5)
     app.run_polling()
 
 if __name__=="__main__":main()
