@@ -3,8 +3,8 @@ import logging
 from datetime import datetime
 from functools import wraps
 from dotenv import load_dotenv
-from telegram import Update
-from telegram.ext import Application,CommandHandler,ContextTypes
+from telegram import InlineKeyboardButton,InlineKeyboardMarkup,Update
+from telegram.ext import Application,CallbackQueryHandler,CommandHandler,ContextTypes
 import db
 import parsing
 import reminders
@@ -174,6 +174,48 @@ async def checkReminders(context:ContextTypes.DEFAULT_TYPE):
         await context.bot.send_message(chat_id=ownerId,text=buildReminderText(r,due))
         db.markReminderSent(r["id"])
 
+def confirmKeyboard(action,itemId):
+    """ botones de confirmar o cancelar un borrado """
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("si, borrar",callback_data=f"{action}:{itemId}"),
+        InlineKeyboardButton("cancelar",callback_data="cancel")
+    ]])
+
+@onlyOwner
+async def deleteAssignmentCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /borrar id """
+    if not context.args or not context.args[0].isdigit():return await update.message.reply_text("uso: /borrar id (el id sale en /lista)")
+    a=db.getAssignment(int(context.args[0]))
+    if a is None:return await update.message.reply_text("no existe esa entrega")
+    due=datetime.strptime(a["dueAt"],"%Y-%m-%d %H:%M")
+    await update.message.reply_text(
+        f"borrar la entrega #{a['id']}?\n[{a['category']}] {a['course']} - {a['title']}\n{parsing.formatDate(due)}",
+        reply_markup=confirmKeyboard("delA",a["id"])
+    )
+
+@onlyOwner
+async def deleteCourseCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /borrarcurso curso """
+    text=" ".join(context.args)
+    if not text:return await update.message.reply_text("uso: /borrarcurso nombre o alias del curso")
+    course,error=resolveCourse(text)
+    if error:return await update.message.reply_text(error)
+    count=db.countCourseAssignments(course["id"])
+    await update.message.reply_text(
+        f"borrar el curso '{course['name']}'?\nse borraran tambien {count} entrega(s), sus avisos y sus alias. no se puede deshacer",
+        reply_markup=confirmKeyboard("delC",course["id"])
+    )
+
+@onlyOwner
+async def confirmCallback(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ responde a los botones de confirmar o cancelar """
+    query=update.callback_query
+    await query.answer()
+    if query.data=="cancel":return await query.edit_message_text("cancelado, no se borro nada")
+    action,itemId=query.data.split(":")
+    deleted=db.deleteAssignment(int(itemId)) if action=="delA" else db.deleteCourse(int(itemId))
+    await query.edit_message_text("borrado" if deleted else "ya no existia")
+
 def main():
     """ punto de entrada del bot """
     db.initDb()
@@ -186,6 +228,9 @@ def main():
     app.add_handler(CommandHandler("nueva",newAssignmentCmd))
     app.add_handler(CommandHandler("lista",listPendingCmd))
     app.add_handler(CommandHandler("hecho",doneCmd))
+    app.add_handler(CommandHandler("borrar",deleteAssignmentCmd))
+    app.add_handler(CommandHandler("borrarcurso",deleteCourseCmd))
+    app.add_handler(CallbackQueryHandler(confirmCallback,pattern=r"^(delA:\d+|delC:\d+|cancel)$"))
     app.job_queue.run_repeating(checkReminders,interval=60,first=5)
     app.run_polling()
 

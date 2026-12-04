@@ -144,3 +144,33 @@ def getAssignmentsWithoutReminders():
             SELECT a.id,a.category,a.dueAt FROM assignments a
             WHERE a.done=0 AND NOT EXISTS(SELECT 1 FROM reminders r WHERE r.assignmentId=a.id)
         """).fetchall()
+    
+def getAssignment(assignmentId):
+    """ devuelve una entrega con el nombre de su curso, o None """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT a.id,a.title,a.category,a.dueAt,c.name AS course
+            FROM assignments a JOIN courses c ON c.id=a.courseId
+            WHERE a.id=?
+        """,(assignmentId,)).fetchone()
+
+def deleteAssignment(assignmentId):
+    """ borra una entrega con sus avisos, devuelve cuantas filas borro """
+    with getConnection() as conn:
+        conn.execute("DELETE FROM reminders WHERE assignmentId=?",(assignmentId,))
+        conn.execute("UPDATE assignments SET parentId=NULL WHERE parentId=?",(assignmentId,))
+        return conn.execute("DELETE FROM assignments WHERE id=?",(assignmentId,)).rowcount
+
+def countCourseAssignments(courseId):
+    """ cuenta las entregas de un curso """
+    with getConnection() as conn:
+        return conn.execute("SELECT COUNT(*) AS n FROM assignments WHERE courseId=?",(courseId,)).fetchone()["n"]
+
+def deleteCourse(courseId):
+    """ borra un curso con todo lo que depende de el """
+    with getConnection() as conn:
+        conn.execute("DELETE FROM reminders WHERE assignmentId IN(SELECT id FROM assignments WHERE courseId=?)",(courseId,))
+        conn.execute("DELETE FROM assignments WHERE courseId=?",(courseId,))
+        conn.execute("DELETE FROM noClass WHERE courseId=?",(courseId,))
+        conn.execute("DELETE FROM courseAliases WHERE courseId=?",(courseId,))
+        return conn.execute("DELETE FROM courses WHERE id=?",(courseId,)).rowcount
