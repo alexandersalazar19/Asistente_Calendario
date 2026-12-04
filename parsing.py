@@ -30,13 +30,16 @@ def parseCategory(text):
         if any(w in clean for w in words):return category
     return "otro"
 
+def hasTime(text):
+    """ indica si el texto trae una hora """
+    return re.search(r"\d{1,2}:\d{2}|\d\s*(am|pm|a\.m|p\.m)|en\s+\d+\s*(minuto|hora)",text.lower()) is not None
+
 def parseDate(text):
     """ convierte texto en fecha, si no trae hora usa las 23:59 """
     settings={"DATE_ORDER":"DMY","PREFER_DATES_FROM":"future"}
     date=dateparser.parse(text,languages=["es"],settings=settings)
     if date is None:return None
-    hasTime=re.search(r"\d{1,2}:\d{2}|\d\s*(am|pm|a\.m|p\.m)|en\s+\d+\s*(minuto|hora)",text.lower())
-    if not hasTime:date=date.replace(hour=23,minute=59)
+    if not hasTime(text):date=date.replace(hour=23,minute=59)
     return date.replace(second=0,microsecond=0)
 
 def parseWeight(text):

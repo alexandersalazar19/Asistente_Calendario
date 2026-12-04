@@ -3,6 +3,8 @@ from pathlib import Path
 
 dbPath=Path(__file__).parent/"calendario.db"
 
+editableColumns=("courseId","title","category","dueAt","weight","done")
+
 def getConnection():
     """ abre la conexion a la base de datos """
     conn=sqlite3.connect(dbPath)
@@ -159,7 +161,7 @@ def getAssignment(assignmentId):
     """ devuelve una entrega con el nombre de su curso, o None """
     with getConnection() as conn:
         return conn.execute("""
-            SELECT a.id,a.title,a.category,a.dueAt,c.name AS course
+            SELECT a.id,a.title,a.category,a.dueAt,a.weight,a.done,a.courseId,c.name AS course
             FROM assignments a JOIN courses c ON c.id=a.courseId
             WHERE a.id=?
         """,(assignmentId,)).fetchone()
@@ -227,3 +229,19 @@ def deleteNoClass(noClassId):
     """ borra un dia sin clases, devuelve cuantas filas borro """
     with getConnection() as conn:
         return conn.execute("DELETE FROM noClass WHERE id=?",(noClassId,)).rowcount
+
+def updateAssignment(assignmentId,changes):
+    """ actualiza columnas permitidas de una entrega, devuelve cuantas filas cambio """
+    columns=[c for c in changes if c in editableColumns]
+    if not columns:return 0
+    setText=",".join(f"{c}=?" for c in columns)
+    values=[changes[c] for c in columns]+[assignmentId]
+    with getConnection() as conn:
+        return conn.execute(f"UPDATE assignments SET {setText} WHERE id=?",values).rowcount
+
+def replaceReminders(assignmentId,items):
+    """ borra los avisos de una entrega y guarda los nuevos """
+    rows=[(assignmentId,remindAt.strftime("%Y-%m-%d %H:%M"),kind) for remindAt,kind in items]
+    with getConnection() as conn:
+        conn.execute("DELETE FROM reminders WHERE assignmentId=?",(assignmentId,))
+        conn.executemany("INSERT INTO reminders(assignmentId,remindAt,kind) VALUES(?,?,?)",rows)

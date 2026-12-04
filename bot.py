@@ -24,6 +24,8 @@ helpText=(
     "  ej: /nueva QA | Lab 3 | lab | 10/12/2026 11:45 pm | 5\n"
     "  (el peso es opcional; sin hora se usa 11:59 pm)\n"
     "/lista - pendientes ordenadas por fecha\n"
+    "/editar id | campo | valor - cambiar titulo, fecha, categoria, peso, curso o estado\n"
+    "  ej: /editar 5 | fecha | viernes 18 de diciembre 8am\n"
     "/hecho id - marcar una entrega como hecha\n"
     "/borrar id - borrar una entrega (pide confirmacion)\n\n"
     "CURSOS\n"
@@ -65,6 +67,25 @@ noClassUsage=(
     "uso: /sinclase curso | fecha | motivo (opcional)\n"
     "ejemplo: /sinclase QA | 11/12/2026 | feriado"
 )
+
+editUsage=(
+    "uso: /editar id | campo | valor (puedes repetir campo y valor)\n"
+    "campos: titulo, fecha, categoria, peso, curso, estado\n"
+    "ejemplos:\n"
+    "/editar 5 | fecha | viernes 18 de diciembre 8am\n"
+    "/editar 5 | titulo | Lab 4 | peso | 10\n"
+    "/editar 5 | peso | ninguno\n"
+    "/editar 5 | estado | pendiente"
+)
+
+fieldAliases={
+    "titulo":"title","nombre":"title",
+    "fecha":"dueAt",
+    "categoria":"category","tipo":"category",
+    "peso":"weight",
+    "curso":"courseId",
+    "estado":"done"
+}
 
 deleters={"delA":db.deleteAssignment,"delC":db.deleteCourse,"delN":db.deleteNoClass}
 
@@ -278,23 +299,6 @@ async def helpCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     """ comando /help """
     await update.message.reply_text(helpText)
 
-async def setupCommands(app:Application):
-    """ registra el menu de comandos que aparece al escribir / """
-    await app.bot.set_my_commands([
-        BotCommand("lista","ver entregas pendientes"),
-        BotCommand("nueva","guardar una entrega nueva"),
-        BotCommand("hecho","marcar una entrega como hecha"),
-        BotCommand("borrar","borrar una entrega"),
-        BotCommand("cursos","ver tus cursos y alias"),
-        BotCommand("curso","agregar un curso"),
-        BotCommand("alias","agregar alias a un curso"),
-        BotCommand("borrarcurso","borrar un curso"),
-        BotCommand("sinclase","avisar que no hay clases"),
-        BotCommand("sinclases","ver dias sin clases"),
-        BotCommand("borrarsinclase","borrar un dia sin clases"),
-        BotCommand("help","ver todos los comandos")
-    ])
-
 @onlyOwner
 async def noClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     """ comando /sinclase curso | fecha | motivo """
@@ -346,6 +350,95 @@ async def deleteNoClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
         reply_markup=confirmKeyboard("delN",n["id"])
     )
 
+def parseEdit(field,value,oldDue):
+    """ convierte un campo y su valor en (columna,valor,error) """
+    column=fieldAliases.get(parsing.removeAccents(field.lower()))
+    if column is None:return None,None,f"campo desconocido '{field}'\n\n{editUsage}"
+    if not value:return None,None,f"falta el valor de '{field}'"
+    word=parsing.removeAccents(value.lower())
+
+    if column=="title":return column,value,None
+    if column=="category":return column,parsing.parseCategory(value),None
+
+    if column=="dueAt":
+        date=parsing.parseDate(value)
+        if date is None:return None,None,f"no entendi la fecha '{value}'"
+        if not parsing.hasTime(value):date=date.replace(hour=oldDue.hour,minute=oldDue.minute)
+        return column,date,None
+
+    if column=="weight":
+        if word in ("ninguno","quitar","-"):return column,None,None
+        weight=parsing.parseWeight(value)
+        return (column,weight,None) if weight is not None else (None,None,f"peso invalido '{value}'")
+
+    if column=="courseId":
+        course,error=resolveCourse(value)
+        return (column,course,None) if course else (None,None,error)
+
+    # estado
+    if word in ("hecha","hecho","listo","si"):return column,1,None
+    if word in ("pendiente","no"):return column,0,None
+    return None,None,"estado: usa hecha o pendiente"
+
+def toDbValue(column,value):
+    """ convierte el valor interpretado al formato que guarda la base de datos """
+    if column=="dueAt":return value.strftime("%Y-%m-%d %H:%M")
+    if column=="courseId":return value["id"]
+    return value
+
+@onlyOwner
+async def editCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /editar id | campo | valor | campo | valor """
+    raw=update.message.text.split(" ",1)
+    parts=[p.strip() for p in raw[1].split("|")] if len(raw)>1 else []
+    if len(parts)<3 or len(parts)%2==0 or not parts[0].isdigit():return await update.message.reply_text(editUsage)
+    a=db.getAssignment(int(parts[0]))
+    if a is None:return await update.message.reply_text("no existe esa entrega")
+    oldDue=datetime.strptime(a["dueAt"],"%Y-%m-%d %H:%M")
+
+    # interpretar todos los cambios antes de aplicar alguno
+    changes={}
+    for i in range(1,len(parts),2):
+        column,value,error=parseEdit(parts[i],parts[i+1],oldDue)
+        if error:return await update.message.reply_text(error)
+        changes[column]=value
+    db.updateAssignment(a["id"],{c:toDbValue(c,v) for c,v in changes.items()})
+
+    # recalcular avisos si cambio algo que los afecta
+    updated=db.getAssignment(a["id"])
+    due=datetime.strptime(updated["dueAt"],"%Y-%m-%d %H:%M")
+    recalculated=any(c in changes for c in ("dueAt","category","done"))
+    items=[]
+    if recalculated:
+        items=[] if updated["done"] else reminders.buildReminders(updated["category"],due)
+        db.replaceReminders(a["id"],items)
+
+    # resumen del resultado
+    weightText=f" ({updated['weight']:g}%)" if updated["weight"] is not None else ""
+    text=f"actualizada #{updated['id']}\n[{updated['category']}] {updated['course']} - {updated['title']}{weightText}\n{parsing.formatDate(due)}"
+    if updated["done"]:text+="\nestado: hecha"
+    if recalculated and not updated["done"]:text+="\n\n"+describeReminders(items)
+    if due<datetime.now() and not updated["done"]:text+="\nojo: esa fecha ya paso"
+    await update.message.reply_text(text)
+
+async def setupCommands(app:Application):
+    """ registra el menu de comandos que aparece al escribir / """
+    await app.bot.set_my_commands([
+        BotCommand("lista","ver entregas pendientes"),
+        BotCommand("nueva","guardar una entrega nueva"),
+        BotCommand("hecho","marcar una entrega como hecha"),
+        BotCommand("editar","editar una entrega"),
+        BotCommand("borrar","borrar una entrega"),
+        BotCommand("cursos","ver tus cursos y alias"),
+        BotCommand("curso","agregar un curso"),
+        BotCommand("alias","agregar alias a un curso"),
+        BotCommand("borrarcurso","borrar un curso"),
+        BotCommand("sinclase","avisar que no hay clases"),
+        BotCommand("sinclases","ver dias sin clases"),
+        BotCommand("borrarsinclase","borrar un dia sin clases"),
+        BotCommand("help","ver todos los comandos")
+    ])
+
 def main():
     """ punto de entrada del bot """
     db.initDb()
@@ -364,6 +457,7 @@ def main():
     app.add_handler(CommandHandler("sinclase",noClassCmd))
     app.add_handler(CommandHandler("sinclases",listNoClassCmd))
     app.add_handler(CommandHandler("borrarsinclase",deleteNoClassCmd))
+    app.add_handler(CommandHandler("editar",editCmd))
     app.add_handler(CallbackQueryHandler(confirmCallback,pattern=r"^(delA:\d+|delC:\d+|delN:\d+|cancel)$"))
     app.job_queue.run_repeating(checkReminders,interval=60,first=5)
     app.run_polling()
