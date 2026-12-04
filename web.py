@@ -1,0 +1,60 @@
+import os
+import hmac
+from flask import Flask,jsonify,redirect,render_template,render_template_string,request,session,url_for
+from dotenv import load_dotenv
+import db
+
+load_dotenv()
+password=os.getenv("WEB_PASSWORD")
+secret=os.getenv("WEB_SECRET")
+if not password or not secret:raise SystemExit("faltan WEB_PASSWORD y WEB_SECRET en el .env")
+
+app=Flask(__name__)
+app.secret_key=secret
+app.config.update(SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE="Lax",PERMANENT_SESSION_LIFETIME=60*60*24*30)
+
+loginPage="""<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Acceso</title>
+<style>body{font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0;background:#0f172a;color:#e2e8f0}
+form{display:grid;gap:12px;width:min(320px,86vw)}input,button{padding:12px;border-radius:10px;border:0;font-size:16px}
+button{background:#3b82f6;color:#fff;font-weight:600}p{color:#f87171;margin:0}</style>
+<form method="post"><h2>Asistente de Calendario</h2>
+<input type="password" name="password" placeholder="contraseña" autofocus>
+<button>Entrar</button>{% if error %}<p>{{ error }}</p>{% endif %}</form>"""
+
+@app.route("/login",methods=["GET","POST"])
+def login():
+    """ pantalla de acceso con contraseña """
+    error=None
+    if request.method=="POST":
+        if hmac.compare_digest(request.form.get("password","").encode(),password.encode()):
+            session["ok"]=True
+            session.permanent=True
+            return redirect(url_for("index"))
+        error="contraseña incorrecta"
+    return render_template_string(loginPage,error=error)
+
+@app.route("/")
+def index():
+    """ pagina principal del calendario """
+    if not session.get("ok"):return redirect(url_for("login"))
+    return render_template("index.html")
+
+@app.route("/api/events")
+def events():
+    """ entrega las entregas y dias sin clases en formato de calendario """
+    if not session.get("ok"):return jsonify([]),401
+    items=[]
+    for a in db.getAllAssignments():
+        items.append({
+            "id":f"a{a['id']}","title":f"{a['course']}: {a['title']}","start":a["dueAt"].replace(" ","T"),
+            "extendedProps":{"kind":a["category"],"course":a["course"],"done":bool(a["done"]),"weight":a["weight"],"num":a["id"]}
+        })
+    for n in db.getAllNoClass():
+        items.append({
+            "id":f"n{n['id']}","title":f"sin clases: {n['course']}","start":n["date"],"allDay":True,
+            "extendedProps":{"kind":"sinclase","course":n["course"],"done":False,"reason":n["reason"]}
+        })
+    return jsonify(items)
+
+if __name__=="__main__":app.run(host="0.0.0.0",port=8000)

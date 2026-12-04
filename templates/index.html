@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mi calendario</title>
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.15/locales/es.global.min.js"></script>
+<style>
+:root{--bg:#f8fafc;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#e2e8f0}
+@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--line:#334155}}
+body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header{padding:14px 16px;display:grid;gap:10px}
+h1{margin:0;font-size:20px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{border:2px solid var(--c);color:var(--text);background:transparent;padding:6px 12px;border-radius:999px;font-size:14px;cursor:pointer}
+.chip.on{background:var(--c);color:#fff}
+select,label{font-size:14px;color:var(--text)}
+select{padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
+main{padding:0 12px 20px}
+#cal{background:var(--card);padding:10px;border-radius:14px;border:1px solid var(--line)}
+.fc{--fc-border-color:var(--line);--fc-page-bg-color:var(--card);--fc-neutral-bg-color:var(--bg);--fc-list-event-hover-bg-color:var(--bg)}
+.fc .fc-button{font-size:13px}
+.done{opacity:.45;text-decoration:line-through}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--text);width:min(360px,88vw);padding:18px}
+dialog::backdrop{background:#0008}
+</style>
+</head>
+<body>
+<header>
+<h1>Mi calendario</h1>
+<div class="filters" id="chips"></div>
+<div class="filters">
+<select id="course"><option value="">todos los cursos</option></select>
+<label><input type="checkbox" id="showDone" checked> mostrar hechas</label>
+</div>
+</header>
+<main><div id="cal"></div></main>
+<dialog id="info"><div id="infoBody"></div><p><button onclick="info.close()">cerrar</button></p></dialog>
+<script>
+const colors={tarea:"#3b82f6",examen:"#ef4444",proyecto:"#8b5cf6",revision:"#f59e0b",otro:"#6b7280",sinclase:"#14b8a6"};
+const labels={tarea:"Tareas",examen:"Examenes",proyecto:"Proyectos",revision:"Revisiones",otro:"Otros",sinclase:"Sin clases"};
+const active=new Set(Object.keys(colors));
+let all=[];
+const isPhone=window.innerWidth<700;
+
+// filtros de categoria
+const chips=document.getElementById("chips");
+for(const k in labels){
+  const b=document.createElement("button");
+  b.className="chip on";b.textContent=labels[k];b.style.setProperty("--c",colors[k]);
+  b.onclick=()=>{active.has(k)?active.delete(k):active.add(k);b.classList.toggle("on");calendar.refetchEvents()};
+  chips.appendChild(b);
+}
+document.getElementById("course").onchange=()=>calendar.refetchEvents();
+document.getElementById("showDone").onchange=()=>calendar.refetchEvents();
+
+// calendario
+const calendar=new FullCalendar.Calendar(document.getElementById("cal"),{
+  locale:"es",height:"auto",firstDay:1,
+  initialView:isPhone?"listWeek":"dayGridMonth",
+  headerToolbar:{left:"prev,next today",center:"title",right:isPhone?"listWeek,dayGridMonth":"dayGridMonth,timeGridWeek,listWeek"},
+  eventTimeFormat:{hour:"numeric",minute:"2-digit",meridiem:"short"},
+  events:(i,ok)=>{
+    const course=document.getElementById("course").value,showDone=document.getElementById("showDone").checked;
+    ok(all.filter(e=>active.has(e.extendedProps.kind)&&(!course||e.extendedProps.course===course)&&(showDone||!e.extendedProps.done))
+      .map(e=>({...e,color:colors[e.extendedProps.kind],classNames:e.extendedProps.done?["done"]:[]})));
+  },
+  eventClick:i=>{
+    const p=i.event.extendedProps;
+    const when=i.event.allDay?i.event.start.toLocaleDateString("es"):i.event.start.toLocaleString("es",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
+    document.getElementById("infoBody").innerHTML=`<h3></h3><p>${labels[p.kind]} · ${when}</p>${p.weight!=null?`<p>peso: ${p.weight}%</p>`:""}${p.reason?`<p>motivo: ${p.reason}</p>`:""}${p.num?`<p>id: #${p.num}</p>`:""}`;
+    document.querySelector("#infoBody h3").textContent=i.event.title;
+    document.getElementById("info").showModal();
+  }
+});
+calendar.render();
+
+// cargar datos
+fetch("/api/events").then(r=>{if(r.status==401)location="/login";return r.json()}).then(d=>{
+  all=d;
+  const sel=document.getElementById("course");
+  [...new Set(d.map(e=>e.extendedProps.course))].sort().forEach(c=>sel.add(new Option(c,c)));
+  calendar.refetchEvents();
+});
+</script>
+</body>
+</html>

@@ -10,6 +10,7 @@ def getConnection():
     conn=sqlite3.connect(dbPath)
     conn.row_factory=sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
+    conn.execute("PRAGMA journal_mode=WAL")
     return conn
 
 def ensureColumn(conn,table,column,definition):
@@ -245,3 +246,19 @@ def replaceReminders(assignmentId,items):
     with getConnection() as conn:
         conn.execute("DELETE FROM reminders WHERE assignmentId=?",(assignmentId,))
         conn.executemany("INSERT INTO reminders(assignmentId,remindAt,kind) VALUES(?,?,?)",rows)
+
+def getAllAssignments():
+    """ devuelve todas las entregas con el nombre de su curso """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT a.id,a.title,a.category,a.dueAt,a.weight,a.done,c.name AS course
+            FROM assignments a JOIN courses c ON c.id=a.courseId
+        """).fetchall()
+
+def getAllNoClass():
+    """ devuelve todos los dias sin clases con el nombre del curso """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT n.id,n.date,n.reason,c.name AS course
+            FROM noClass n JOIN courses c ON c.id=n.courseId
+        """).fetchall()
