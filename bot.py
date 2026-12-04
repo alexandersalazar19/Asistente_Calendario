@@ -33,6 +33,12 @@ helpText=(
     "/cursos - ver cursos y sus alias\n"
     "/borrarcurso curso - borra el curso y sus entregas (pide confirmacion)\n"
     "en cualquier comando el curso se puede escribir con su nombre o su alias\n\n"
+    "SIN CLASES\n"
+    "/sinclase curso | fecha | motivo - avisar que no hay clases\n"
+    "  ej: /sinclase QA | 11/12/2026 | feriado\n"
+    f"  (te aviso la noche anterior, a las {reminders.noClassReminderHour}:00 hrs)\n"
+    "/sinclases - ver los proximos dias sin clases\n"
+    "/borrarsinclase id - borrar un dia sin clases (pide confirmacion)\n\n"
     "CATEGORIAS (se reconocen sinonimos)\n"
     "tarea: lab, foro, lectura, video, resumen, ensayo\n"
     "examen: parcial, quiz, prueba\n"
@@ -54,6 +60,13 @@ courseUsage=(
     "uso: /curso nombre | alias1,alias2 (alias opcional)\n"
     "ejemplo: /curso Aseguramiento de la Calidad del Software | QA"
 )
+
+noClassUsage=(
+    "uso: /sinclase curso | fecha | motivo (opcional)\n"
+    "ejemplo: /sinclase QA | 11/12/2026 | feriado"
+)
+
+deleters={"delA":db.deleteAssignment,"delC":db.deleteCourse,"delN":db.deleteNoClass}
 
 def onlyOwner(func):
     """ decorador que ignora a cualquiera que no sea el dueño """
@@ -182,6 +195,13 @@ def buildReminderText(r,due):
     weightText=f"\npeso: {r['weight']:g}%" if r["weight"] is not None else ""
     return f"⏰ {when}\n[{r['category']}] {r['course']} - {r['title']}\n{parsing.formatDate(due)}{weightText}"
 
+def buildNoClassText(n,day):
+    """ arma el texto del aviso de sin clases """
+    delta=(day-datetime.now().date()).days
+    when="mañana" if delta==1 else ("hoy" if delta==0 else "el "+parsing.formatDay(day))
+    reasonText=f"\nmotivo: {n['reason']}" if n["reason"] else ""
+    return f"📢 {when} no hay clases de {n['course']}\n{parsing.formatDay(day)}{reasonText}"
+
 def fillMissingReminders():
     """ genera avisos para entregas viejas que no tienen """
     for a in db.getAssignmentsWithoutReminders():
@@ -191,7 +211,10 @@ def fillMissingReminders():
 async def checkReminders(context:ContextTypes.DEFAULT_TYPE):
     """ revisa cada minuto si hay avisos por enviar """
     now=datetime.now()
-    for r in db.getDueReminders(now.strftime("%Y-%m-%d %H:%M")):
+    nowText=now.strftime("%Y-%m-%d %H:%M")
+
+    # avisos de entregas
+    for r in db.getDueReminders(nowText):
         due=datetime.strptime(r["dueAt"],"%Y-%m-%d %H:%M")
 
         # si ya esta hecha o ya vencio, se descarta sin enviar
@@ -201,6 +224,12 @@ async def checkReminders(context:ContextTypes.DEFAULT_TYPE):
 
         await context.bot.send_message(chat_id=ownerId,text=buildReminderText(r,due))
         db.markReminderSent(r["id"])
+
+    # avisos de dias sin clases
+    for n in db.getDueNoClassReminders(nowText):
+        day=datetime.strptime(n["date"],"%Y-%m-%d").date()
+        if day>=now.date():await context.bot.send_message(chat_id=ownerId,text=buildNoClassText(n,day))
+        db.markNoClassSent(n["id"])
 
 def confirmKeyboard(action,itemId):
     """ botones de confirmar o cancelar un borrado """
@@ -241,7 +270,7 @@ async def confirmCallback(update:Update,context:ContextTypes.DEFAULT_TYPE):
     await query.answer()
     if query.data=="cancel":return await query.edit_message_text("cancelado, no se borro nada")
     action,itemId=query.data.split(":")
-    deleted=db.deleteAssignment(int(itemId)) if action=="delA" else db.deleteCourse(int(itemId))
+    deleted=deleters[action](int(itemId))
     await query.edit_message_text("borrado" if deleted else "ya no existia")
 
 @onlyOwner
@@ -260,8 +289,62 @@ async def setupCommands(app:Application):
         BotCommand("curso","agregar un curso"),
         BotCommand("alias","agregar alias a un curso"),
         BotCommand("borrarcurso","borrar un curso"),
+        BotCommand("sinclase","avisar que no hay clases"),
+        BotCommand("sinclases","ver dias sin clases"),
+        BotCommand("borrarsinclase","borrar un dia sin clases"),
         BotCommand("help","ver todos los comandos")
     ])
+
+@onlyOwner
+async def noClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /sinclase curso | fecha | motivo """
+    raw=update.message.text.split(" ",1)
+    if len(raw)<2:return await update.message.reply_text(noClassUsage)
+    parts=[p.strip() for p in raw[1].split("|")]
+    if len(parts)<2:return await update.message.reply_text(noClassUsage)
+
+    # validar curso y fecha
+    course,error=resolveCourse(parts[0])
+    if error:return await update.message.reply_text(error)
+    date=parsing.parseDate(parts[1])
+    if date is None:return await update.message.reply_text(f"no entendi la fecha '{parts[1]}'")
+    day=date.date()
+    if day<datetime.now().date():return await update.message.reply_text("esa fecha ya paso")
+
+    # guardar y programar el aviso de la noche anterior
+    reason=parts[2] if len(parts)>2 and parts[2] else None
+    remindAt=reminders.buildNoClassReminder(day)
+    remindText=remindAt.strftime("%Y-%m-%d %H:%M") if remindAt else None
+    noClassId=db.addNoClass(course["id"],day.strftime("%Y-%m-%d"),reason,remindText)
+    if noClassId is None:return await update.message.reply_text("ese dia sin clases ya estaba registrado")
+
+    reasonText=f"\nmotivo: {reason}" if reason else ""
+    noticeText="aviso: "+remindAt.strftime("%d/%m %I:%M %p") if remindAt else "sin aviso (la fecha esta muy cerca)"
+    await update.message.reply_text(f"guardado #{noClassId}\nsin clases de {course['name']}\n{parsing.formatDay(day)}{reasonText}\n\n{noticeText}")
+
+@onlyOwner
+async def listNoClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /sinclases """
+    rows=db.getUpcomingNoClass(datetime.now().strftime("%Y-%m-%d"))
+    if not rows:return await update.message.reply_text("no hay dias sin clases registrados")
+    lines=[]
+    for r in rows:
+        day=datetime.strptime(r["date"],"%Y-%m-%d").date()
+        reasonText=f" - {r['reason']}" if r["reason"] else ""
+        lines.append(f"#{r['id']} {parsing.formatDay(day)} - {r['course']}{reasonText}")
+    await update.message.reply_text("\n".join(lines))
+
+@onlyOwner
+async def deleteNoClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /borrarsinclase id """
+    if not context.args or not context.args[0].isdigit():return await update.message.reply_text("uso: /borrarsinclase id (el id sale en /sinclases)")
+    n=db.getNoClass(int(context.args[0]))
+    if n is None:return await update.message.reply_text("no existe ese dia sin clases")
+    day=datetime.strptime(n["date"],"%Y-%m-%d").date()
+    await update.message.reply_text(
+        f"borrar el dia sin clases #{n['id']}?\n{n['course']} - {parsing.formatDay(day)}",
+        reply_markup=confirmKeyboard("delN",n["id"])
+    )
 
 def main():
     """ punto de entrada del bot """
@@ -278,7 +361,10 @@ def main():
     app.add_handler(CommandHandler("hecho",doneCmd))
     app.add_handler(CommandHandler("borrar",deleteAssignmentCmd))
     app.add_handler(CommandHandler("borrarcurso",deleteCourseCmd))
-    app.add_handler(CallbackQueryHandler(confirmCallback,pattern=r"^(delA:\d+|delC:\d+|cancel)$"))
+    app.add_handler(CommandHandler("sinclase",noClassCmd))
+    app.add_handler(CommandHandler("sinclases",listNoClassCmd))
+    app.add_handler(CommandHandler("borrarsinclase",deleteNoClassCmd))
+    app.add_handler(CallbackQueryHandler(confirmCallback,pattern=r"^(delA:\d+|delC:\d+|delN:\d+|cancel)$"))
     app.job_queue.run_repeating(checkReminders,interval=60,first=5)
     app.run_polling()
 

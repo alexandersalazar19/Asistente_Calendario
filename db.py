@@ -10,6 +10,11 @@ def getConnection():
     conn.execute("PRAGMA foreign_keys=ON")
     return conn
 
+def ensureColumn(conn,table,column,definition):
+    """ agrega una columna si la tabla aun no la tiene (migracion simple) """
+    columns=[r["name"] for r in conn.execute(f"PRAGMA table_info({table})")]
+    if column not in columns:conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
 def initDb():
     """ crea las tablas si no existen """
     with getConnection() as conn:
@@ -41,7 +46,9 @@ def initDb():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 courseId INTEGER NOT NULL REFERENCES courses(id),
                 date TEXT NOT NULL,
-                reason TEXT
+                reason TEXT,
+                remindAt TEXT,
+                sent INTEGER NOT NULL DEFAULT 0
             );
 
             CREATE TABLE IF NOT EXISTS reminders(
@@ -52,6 +59,9 @@ def initDb():
                 sent INTEGER NOT NULL DEFAULT 0
             );
         """)
+        ensureColumn(conn,"noClass","remindAt","TEXT")
+        ensureColumn(conn,"noClass","sent","INTEGER NOT NULL DEFAULT 0")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idxNoClass ON noClass(courseId,date)")
 
 def addCourse(name):
     """ agrega un curso (si ya existe lo ignora) y devuelve su id """
@@ -174,3 +184,46 @@ def deleteCourse(courseId):
         conn.execute("DELETE FROM noClass WHERE courseId=?",(courseId,))
         conn.execute("DELETE FROM courseAliases WHERE courseId=?",(courseId,))
         return conn.execute("DELETE FROM courses WHERE id=?",(courseId,)).rowcount
+
+def addNoClass(courseId,day,reason,remindAt):
+    """ guarda un dia sin clases, devuelve su id o None si ya existia """
+    with getConnection() as conn:
+        cur=conn.execute("INSERT OR IGNORE INTO noClass(courseId,date,reason,remindAt) VALUES(?,?,?,?)",(courseId,day,reason,remindAt))
+        return cur.lastrowid if cur.rowcount>0 else None
+
+def getNoClass(noClassId):
+    """ devuelve un dia sin clases con el nombre del curso, o None """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT n.id,n.date,n.reason,c.name AS course
+            FROM noClass n JOIN courses c ON c.id=n.courseId
+            WHERE n.id=?
+        """,(noClassId,)).fetchone()
+
+def getUpcomingNoClass(todayText):
+    """ dias sin clases de hoy en adelante """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT n.id,n.date,n.reason,c.name AS course
+            FROM noClass n JOIN courses c ON c.id=n.courseId
+            WHERE n.date>=? ORDER BY n.date,c.name
+        """,(todayText,)).fetchall()
+
+def getDueNoClassReminders(nowText):
+    """ avisos de sin clases que ya tocan y no se han enviado """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT n.id,n.date,n.reason,c.name AS course
+            FROM noClass n JOIN courses c ON c.id=n.courseId
+            WHERE n.sent=0 AND n.remindAt IS NOT NULL AND n.remindAt<=?
+        """,(nowText,)).fetchall()
+
+def markNoClassSent(noClassId):
+    """ marca un aviso de sin clases como enviado """
+    with getConnection() as conn:
+        conn.execute("UPDATE noClass SET sent=1 WHERE id=?",(noClassId,))
+
+def deleteNoClass(noClassId):
+    """ borra un dia sin clases, devuelve cuantas filas borro """
+    with getConnection() as conn:
+        return conn.execute("DELETE FROM noClass WHERE id=?",(noClassId,)).rowcount

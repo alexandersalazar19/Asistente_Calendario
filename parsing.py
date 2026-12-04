@@ -15,6 +15,10 @@ def formatDate(date):
     """ formato de fecha para mostrar, con dia de la semana """
     return f"{weekdays[date.weekday()]} "+date.strftime("%d/%m/%Y %I:%M %p")
 
+def formatDay(day):
+    """ formato de dia (sin hora) con dia de la semana """
+    return f"{weekdays[day.weekday()]} "+day.strftime("%d/%m/%Y")
+
 def removeAccents(text):
     """ quita las tildes de un texto """
     return "".join(c for c in unicodedata.normalize("NFD",text) if unicodedata.category(c)!="Mn")

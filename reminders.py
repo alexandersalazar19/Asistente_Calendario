@@ -1,4 +1,4 @@
-from datetime import datetime,timedelta
+from datetime import datetime,time,timedelta
 
 dayOffsets={
     "examen":[14,7,5,3,2,1],
@@ -9,6 +9,7 @@ dayOffsets={
 }
 reminderHour=8
 hoursBefore=1
+noClassReminderHour=20
 
 def buildReminders(category,dueAt,now=None):
     """ calcula los avisos que aun tienen sentido para una entrega """
@@ -24,3 +25,9 @@ def buildReminders(category,dueAt,now=None):
     lastCall=dueAt-timedelta(hours=hoursBefore)
     if lastCall>now:result.append((lastCall,"hour"))
     return sorted(result)
+
+def buildNoClassReminder(day,now=None):
+    """ calcula el aviso de sin clases (la noche anterior), o None si ya paso """
+    now=now or datetime.now()
+    remindAt=datetime.combine(day-timedelta(days=1),time(noClassReminderHour,0))
+    return remindAt if remindAt>now else None
