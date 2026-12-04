@@ -40,21 +40,31 @@ def index():
     if not session.get("ok"):return redirect(url_for("login"))
     return render_template("index.html")
 
+def shortNames():
+    """ diccionario curso -> alias mas corto (o el nombre si no tiene alias) """
+    names={}
+    for c in db.getCourses():
+        aliases=[a.strip() for a in (c["aliases"] or "").split(",") if a.strip()]
+        names[c["name"]]=min(aliases,key=len) if aliases else c["name"]
+    return names
+
 @app.route("/api/events")
 def events():
     """ entrega las entregas y dias sin clases en formato de calendario """
     if not session.get("ok"):return jsonify([]),401
+    short=shortNames()
     items=[]
     for a in db.getAllAssignments():
         items.append({
             "id":f"a{a['id']}","title":f"{a['course']}: {a['title']}","start":a["dueAt"].replace(" ","T"),
-            "extendedProps":{"kind":a["category"],"course":a["course"],"done":bool(a["done"]),"weight":a["weight"],"num":a["id"]}
+            "extendedProps":{"kind":a["category"],"course":a["course"],"short":short.get(a["course"],a["course"]),"done":bool(a["done"]),"weight":a["weight"],"num":a["id"]}
         })
     for n in db.getAllNoClass():
+        alias=short.get(n["course"],n["course"])
         items.append({
-            "id":f"n{n['id']}","title":f"sin clases: {n['course']}","start":n["date"],"allDay":True,
-            "extendedProps":{"kind":"sinclase","course":n["course"],"done":False,"reason":n["reason"]}
+            "id":f"n{n['id']}","title":f"Sin clases {alias}","start":n["date"],"allDay":True,
+            "extendedProps":{"kind":"sinclase","course":n["course"],"short":alias,"done":False,"reason":n["reason"]}
         })
     return jsonify(items)
 
-if __name__=="__main__":app.run(host="0.0.0.0",port=8000)
+if __name__=="__main__":app.run(host=os.getenv("WEB_HOST","127.0.0.1"),port=8000)

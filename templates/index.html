@@ -7,70 +7,237 @@
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.15/index.global.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@fullcalendar/core@6.1.15/locales/es.global.min.js"></script>
 <style>
-:root{--bg:#f8fafc;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#e2e8f0}
-@media(prefers-color-scheme:dark){:root{--bg:#0f172a;--card:#1e293b;--text:#e2e8f0;--muted:#94a3b8;--line:#334155}}
-body{margin:0;font-family:system-ui,sans-serif;background:var(--bg);color:var(--text)}
-header{padding:14px 16px;display:grid;gap:10px}
-h1{margin:0;font-size:20px}
-.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-.chip{border:2px solid var(--c);color:var(--text);background:transparent;padding:6px 12px;border-radius:999px;font-size:14px;cursor:pointer}
-.chip.on{background:var(--c);color:#fff}
-select,label{font-size:14px;color:var(--text)}
-select{padding:7px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--text)}
-main{padding:0 12px 20px}
-#cal{background:var(--card);padding:10px;border-radius:14px;border:1px solid var(--line)}
-.fc{--fc-border-color:var(--line);--fc-page-bg-color:var(--card);--fc-neutral-bg-color:var(--bg);--fc-list-event-hover-bg-color:var(--bg)}
-.fc .fc-button{font-size:13px}
-.done{opacity:.45;text-decoration:line-through}
-dialog{border:0;border-radius:16px;background:var(--card);color:var(--text);width:min(360px,88vw);padding:18px}
-dialog::backdrop{background:#0008}
+:root{--bg:#f1f5f9;--card:#fff;--text:#0f172a;--muted:#64748b;--line:#e2e8f0;--accent:#6366f1;--shadow:0 12px 32px -14px rgba(15,23,42,.25)}
+@media(prefers-color-scheme:dark){:root{--bg:#0b1120;--card:#162033;--text:#e2e8f0;--muted:#94a3b8;--line:#263449;--shadow:0 12px 32px -14px rgba(0,0,0,.6)}}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--bg);color:var(--text)}
+.wrap{max-width:1180px;margin:0 auto;padding:16px 14px 28px;display:grid;gap:14px}
+header{display:grid;gap:12px}
+h1{margin:0;font-size:26px;font-weight:800;letter-spacing:-.02em;background:linear-gradient(90deg,#6366f1,#06b6d4);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:var(--muted);font-size:14px;margin-top:2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--muted);padding:7px 13px;border-radius:999px;font-size:13px;font-weight:600;cursor:pointer;transition:.15s}
+.chip i{width:9px;height:9px;border-radius:50%;background:var(--c);opacity:.35}
+.chip.on{color:var(--text);border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 18%,transparent)}
+.chip.on i{opacity:1}
+select{padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:13px;font-weight:600}
+label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
+#cal{background:var(--card);padding:14px;border-radius:20px;border:1px solid var(--line);box-shadow:var(--shadow)}
+
+/* calendario */
+.fc{--fc-border-color:var(--line);--fc-page-bg-color:transparent;--fc-neutral-bg-color:var(--bg);--fc-list-event-hover-bg-color:var(--bg);--fc-today-bg-color:color-mix(in srgb,var(--accent) 9%,transparent)}
+.fc .fc-toolbar{gap:10px;flex-wrap:wrap}
+.fc .fc-toolbar.fc-header-toolbar{margin-bottom:12px}
+.fc .fc-toolbar.fc-footer-toolbar{margin-top:12px}
+.fc .fc-toolbar-chunk{display:flex;align-items:center;gap:8px}
+.fc .fc-toolbar-chunk .fc-button{margin-left:0}
+.fc .fc-toolbar-title{font-size:19px;font-weight:800;text-transform:none}
+.fc .fc-toolbar-title::first-letter{text-transform:uppercase}
+@media(max-width:699px){
+  .fc .fc-toolbar{flex-direction:row}
+  .fc-dayGridMonth-view .fc-daygrid-day-frame{min-height:58px;position:relative}
+  .fc-dayGridMonth-view .fc-daygrid-day-top{justify-content:center}
+  .fc-dayGridMonth-view .fc-daygrid-day-number{padding:4px 6px;font-size:12px}
+  .fc-dayGridMonth-view .fc-daygrid-day.sel{box-shadow:inset 0 0 0 2px var(--accent);border-radius:10px}
+}
+.fc .fc-button-primary{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;box-shadow:none!important;font-size:13px;font-weight:600;text-transform:capitalize}
+.fc .fc-button-primary:hover{background:var(--bg);color:var(--text)}
+.fc .fc-button-primary:not(:disabled).fc-button-active{background:var(--accent);border-color:var(--accent);color:#fff}
+.fc .fc-button-group{gap:4px}.fc .fc-button-group>.fc-button{border-radius:10px}
+.fc .fc-col-header-cell-cushion{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;padding:8px 4px}
+.fc .fc-daygrid-day-number{font-size:13px;font-weight:600;color:var(--muted);padding:6px 8px}
+.fc .fc-day-today .fc-daygrid-day-number{background:var(--accent);color:#fff;border-radius:999px;margin:4px;padding:2px 8px}
+.fc .fc-daygrid-more-link{font-size:12px;font-weight:700;color:var(--accent)}
+.fc-theme-standard td,.fc-theme-standard th,.fc-theme-standard .fc-scrollgrid{border-color:var(--line)}
+
+/* eventos: bloques con tinte, texto ajustado dentro de la celda */
+.fc-daygrid-event,.fc-timegrid-event{white-space:normal!important}
+.fc-daygrid-block-event,.fc-timegrid-event{background:color-mix(in srgb,var(--c) 16%,var(--card))!important;border:0!important;border-left:3px solid var(--c)!important;border-radius:8px!important;color:var(--text)!important;margin:2px 3px!important}
+.fc-daygrid-block-event .fc-event-main,.fc-timegrid-event .fc-event-main{padding:3px 5px;text-align:center}
+.ev{white-space:normal;overflow-wrap:anywhere;word-break:break-word;hyphens:auto;line-height:1.25;text-align:center}
+.ev .c{font-size:11px;font-weight:800;color:var(--c);letter-spacing:.01em}
+.ev .b{font-size:12px;font-weight:500;margin-top:1px}
+.fc-daygrid-event-dot,.fc-list-event-dot{border-color:var(--c)!important}
+.fc-list-event td{padding:10px 12px}
+.fc-list-event-title{font-weight:600}
+.done{opacity:.45}.done .b,.done .fc-list-event-title{text-decoration:line-through}
+
+dialog{border:0;border-radius:20px;background:var(--card);color:var(--text);width:min(380px,90vw);padding:0;overflow:hidden;box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(2,6,23,.55);backdrop-filter:blur(3px)}
+.dTop{height:8px;background:var(--c)}
+.dBody{padding:18px 20px 8px}
+.dBody h3{margin:0 0 6px;font-size:18px}
+.dBody p{margin:4px 0;color:var(--muted);font-size:14px}
+.dBtn{margin:8px 20px 18px;padding:10px 16px;border:0;border-radius:12px;background:var(--accent);color:#fff;font-weight:700;cursor:pointer}
+.dots{display:flex;gap:3px;justify-content:center;flex-wrap:wrap;position:absolute;left:0;right:0;bottom:6px}
+.dots i{width:7px;height:7px;border-radius:50%;display:block}
+.dots .more{font-size:9px;font-weight:700;color:var(--muted);line-height:7px}
+#dayPanel{display:none;height:32vh;overflow-y:auto;margin-bottom:12px}
+.dHead{font-size:15px;font-weight:800;text-transform:capitalize;margin:6px 2px 10px}
+.empty{color:var(--muted);font-size:14px;padding:16px;text-align:center;border:1px dashed var(--line);border-radius:14px}
+.card{background:color-mix(in srgb,var(--c) 12%,var(--card));border-left:4px solid var(--c);border-radius:14px;padding:10px 12px;margin-bottom:8px;display:grid;gap:2px}
+.card.done .cTitle{text-decoration:line-through}
+.cTime{font-size:12px;font-weight:700;color:var(--muted)}
+.cCourse{font-size:12px;font-weight:800;color:var(--c)}
+.cTitle{font-size:15px;font-weight:600}
+.cMeta{font-size:12px;color:var(--muted)}
 </style>
 </head>
 <body>
+<div class="wrap">
 <header>
-<h1>Mi calendario</h1>
-<div class="filters" id="chips"></div>
-<div class="filters">
-<select id="course"><option value="">todos los cursos</option></select>
-<label><input type="checkbox" id="showDone" checked> mostrar hechas</label>
+<div><h1>Mi calendario</h1><div class="sub" id="today"></div></div>
+<div class="bar" id="chips"></div>
+<div class="bar">
+<select id="course"><option value="">Todos los cursos</option></select>
+<label><input type="checkbox" id="showDone" checked> Mostrar hechas</label>
 </div>
 </header>
-<main><div id="cal"></div></main>
-<dialog id="info"><div id="infoBody"></div><p><button onclick="info.close()">cerrar</button></p></dialog>
+<div id="dayPanel"></div>
+<div id="cal"></div>
+</div>
+<dialog id="info"><div class="dTop" id="dTop"></div><div class="dBody" id="infoBody"></div><button class="dBtn" onclick="info.close()">Cerrar</button></dialog>
 <script>
-const colors={tarea:"#3b82f6",examen:"#ef4444",proyecto:"#8b5cf6",revision:"#f59e0b",otro:"#6b7280",sinclase:"#14b8a6"};
-const labels={tarea:"Tareas",examen:"Examenes",proyecto:"Proyectos",revision:"Revisiones",otro:"Otros",sinclase:"Sin clases"};
-const active=new Set(Object.keys(colors));
-let all=[];
+const kinds={tarea:["Tareas","#3b82f6"],examen:["Examenes","#ef4444"],proyecto:["Proyectos","#8b5cf6"],revision:["Revisiones","#f59e0b"],otro:["Otros","#64748b"],sinclase:["Sin clases","#14b8a6"]};
+const active=new Set(Object.keys(kinds));
 const isPhone=window.innerWidth<700;
+let all=[];
+const mk=(c,t)=>{const d=document.createElement("div");d.className=c;d.textContent=t;return d};
 
-// filtros de categoria
+// colores por categoria
+const st=document.createElement("style");
+st.textContent=Object.entries(kinds).map(([k,v])=>`.k-${k}{--c:${v[1]}}`).join("");
+document.head.appendChild(st);
+document.getElementById("today").textContent=new Date().toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"});
+
+// chips de filtro
 const chips=document.getElementById("chips");
-for(const k in labels){
+for(const k in kinds){
   const b=document.createElement("button");
-  b.className="chip on";b.textContent=labels[k];b.style.setProperty("--c",colors[k]);
+  b.className="chip on";b.style.setProperty("--c",kinds[k][1]);
+  b.innerHTML="<i></i>"+kinds[k][0];
   b.onclick=()=>{active.has(k)?active.delete(k):active.add(k);b.classList.toggle("on");calendar.refetchEvents()};
   chips.appendChild(b);
 }
 document.getElementById("course").onchange=()=>calendar.refetchEvents();
 document.getElementById("showDone").onchange=()=>calendar.refetchEvents();
 
+// panel del dia (solo celular)
+const dayPanel=document.getElementById("dayPanel");
+let selected=new Date().toLocaleDateString("sv");
+
+function renderDay(){
+  dayPanel.replaceChildren();
+  const d=new Date(selected+"T00:00");
+  dayPanel.append(mk("dHead",d.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"})));
+  const list=calendar.getEvents().filter(e=>e.startStr.slice(0,10)===selected).sort((a,b)=>a.start-b.start);
+  if(!list.length)dayPanel.append(mk("empty","Nada para este dia"));
+  list.forEach(e=>{
+    const p=e.extendedProps,sc=p.kind==="sinclase";
+    const card=mk("card"+(p.done?" done":""),"");
+    card.style.setProperty("--c",kinds[p.kind][1]);
+    const time=e.allDay?"Todo el dia":e.start.toLocaleTimeString("es",{hour:"numeric",minute:"2-digit"});
+    card.append(mk("cTime",time),mk("cCourse",sc?"Sin clases "+p.short:p.course));
+    const body=sc?(p.reason||""):e.title.slice(p.course.length+2);
+    if(body)card.append(mk("cTitle",body));
+    if(p.weight!=null)card.append(mk("cMeta","Peso "+p.weight+"%"));
+    dayPanel.append(card);
+  });
+}
+
+function paintPhone(){
+  if(!isPhone||calendar.view.type!=="dayGridMonth")return;
+
+  // agrupar eventos por dia y dibujar los puntos
+  const byDay={};
+  calendar.getEvents().forEach(e=>{const d=e.startStr.slice(0,10);(byDay[d]=byDay[d]||[]).push(e)});
+  document.querySelectorAll("#cal .fc-daygrid-day").forEach(cell=>{
+    const d=cell.dataset.date;
+    cell.classList.toggle("sel",d===selected);
+    const frame=cell.querySelector(".fc-daygrid-day-frame");
+    const old=frame.querySelector(".dots");
+    if(old)old.remove();
+    const list=byDay[d];
+    if(!list)return;
+    const box=document.createElement("div");
+    box.className="dots";
+    list.slice(0,4).forEach(e=>{
+      const dot=document.createElement("i");
+      dot.style.background=kinds[e.extendedProps.kind][1];
+      dot.style.opacity=e.extendedProps.done?.35:1;
+      box.append(dot);
+    });
+    if(list.length>4)box.append(mk("more","+"+(list.length-4)));
+    frame.append(box);
+  });
+  renderDay();
+}
+
 // calendario
 const calendar=new FullCalendar.Calendar(document.getElementById("cal"),{
-  locale:"es",height:"auto",firstDay:1,
+  locale:"es",height:"auto",firstDay:1,navLinks:!isPhone,navLinkDayClick:"listDay",
   initialView:isPhone?"listWeek":"dayGridMonth",
-  headerToolbar:{left:"prev,next today",center:"title",right:isPhone?"listWeek,dayGridMonth":"dayGridMonth,timeGridWeek,listWeek"},
+  headerToolbar:isPhone?{start:"title",end:"prev,next"}:{left:"prev,next today",center:"title",right:"dayGridMonth,dayGridWeek,listWeek"},
+  footerToolbar:isPhone?{start:"today",end:"listWeek,dayGridMonth"}:false,
+  buttonText:{today:"Hoy",month:"Mes",week:"Semana",list:"Lista"},
+  moreLinkText:n=>"+"+n,
+  views:{
+    dayGridMonth:{eventDisplay:isPhone?"none":"block",dayMaxEvents:isPhone?false:3},
+    dayGridWeek:{eventDisplay:"block",dayMaxEvents:false},
+    listWeek:{buttonText:isPhone?"Semana":"Lista"}
+  },
+  dateClick:i=>{if(isPhone){selected=i.dateStr;paintPhone()}},
+  datesSet:i=>{
+    if(i.view.type==="dayGridMonth"){
+      const s=i.view.currentStart,e=i.view.currentEnd,sel=new Date(selected+"T00:00");
+      if(sel<s||sel>=e){const t=new Date();selected=(t>=s&&t<e?t:s).toLocaleDateString("sv")}
+    }
+    dayPanel.style.display=(isPhone&&i.view.type==="dayGridMonth")?"block":"none";
+    setTimeout(paintPhone,0);
+  },
+  eventsSet:()=>setTimeout(paintPhone,0),
+  defaultTimedEventDuration:"00:30",nextDayThreshold:"06:00",
   eventTimeFormat:{hour:"numeric",minute:"2-digit",meridiem:"short"},
   events:(i,ok)=>{
     const course=document.getElementById("course").value,showDone=document.getElementById("showDone").checked;
     ok(all.filter(e=>active.has(e.extendedProps.kind)&&(!course||e.extendedProps.course===course)&&(showDone||!e.extendedProps.done))
-      .map(e=>({...e,color:colors[e.extendedProps.kind],classNames:e.extendedProps.done?["done"]:[]})));
+      .map(e=>({...e,classNames:["k-"+e.extendedProps.kind].concat(e.extendedProps.done?["done"]:[])})));
+  },
+  eventContent:a=>{
+    const p=a.event.extendedProps;
+
+    // vista de lista: solo el titulo
+    if(a.view.type.startsWith("list")){
+      const t=document.createElement("div");
+      t.textContent=a.event.title;
+      return{domNodes:[t]};
+    }
+
+    // mes en celular: solo el punto de color
+    if(isPhone&&a.view.type==="dayGridMonth")return{domNodes:[]};
+
+    // mes y semana: curso arriba y titulo abajo
+    const el=document.createElement("div");
+    el.className="ev";
+    const sc=p.kind==="sinclase";
+    el.append(mk("c",(a.timeText?a.timeText+" · ":"")+(sc?"Sin clases "+p.short:p.course)));
+    const body=sc?(p.reason||""):a.event.title.slice(p.course.length+2);
+    if(body)el.append(mk("b",body));
+    return{domNodes:[el]};
   },
   eventClick:i=>{
     const p=i.event.extendedProps;
-    const when=i.event.allDay?i.event.start.toLocaleDateString("es"):i.event.start.toLocaleString("es",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
-    document.getElementById("infoBody").innerHTML=`<h3></h3><p>${labels[p.kind]} · ${when}</p>${p.weight!=null?`<p>peso: ${p.weight}%</p>`:""}${p.reason?`<p>motivo: ${p.reason}</p>`:""}${p.num?`<p>id: #${p.num}</p>`:""}`;
-    document.querySelector("#infoBody h3").textContent=i.event.title;
+    const when=i.event.allDay?i.event.start.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"}):i.event.start.toLocaleString("es",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
+    const b=document.getElementById("infoBody");
+    b.replaceChildren();
+    const h=document.createElement("h3");h.textContent=i.event.title;b.append(h);
+    const lines=[kinds[p.kind][0]+" · "+when];
+    if(p.weight!=null)lines.push("Peso: "+p.weight+"%");
+    if(p.reason)lines.push("Motivo: "+p.reason);
+    if(p.kind==="sinclase")lines.push("Curso: "+p.course);
+    if(p.num)lines.push("ID: #"+p.num+(p.done?" · hecha":""));
+    lines.forEach(t=>{const e=document.createElement("p");e.textContent=t;b.append(e)});
+    document.getElementById("dTop").style.setProperty("--c",kinds[p.kind][1]);
     document.getElementById("info").showModal();
   }
 });
