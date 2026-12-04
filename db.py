@@ -64,6 +64,7 @@ def initDb():
         """)
         ensureColumn(conn,"noClass","remindAt","TEXT")
         ensureColumn(conn,"noClass","sent","INTEGER NOT NULL DEFAULT 0")
+        ensureColumn(conn,"noClass","kind","TEXT NOT NULL DEFAULT 'sinclase'")
         conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idxNoClass ON noClass(courseId,date)")
 
 def addCourse(name):
@@ -188,38 +189,46 @@ def deleteCourse(courseId):
         conn.execute("DELETE FROM courseAliases WHERE courseId=?",(courseId,))
         return conn.execute("DELETE FROM courses WHERE id=?",(courseId,)).rowcount
 
-def addNoClass(courseId,day,reason,remindAt):
-    """ guarda un dia sin clases, devuelve su id o None si ya existia """
+def addNoClass(courseId,day,reason,remindAt,kind="sinclase"):
+    """ guarda un dia sin clases o con clase virtual, devuelve su id o None si ya existia """
     with getConnection() as conn:
-        cur=conn.execute("INSERT OR IGNORE INTO noClass(courseId,date,reason,remindAt) VALUES(?,?,?,?)",(courseId,day,reason,remindAt))
+        cur=conn.execute("INSERT OR IGNORE INTO noClass(courseId,date,reason,remindAt,kind) VALUES(?,?,?,?,?)",(courseId,day,reason,remindAt,kind))
         return cur.lastrowid if cur.rowcount>0 else None
 
 def getNoClass(noClassId):
-    """ devuelve un dia sin clases con el nombre del curso, o None """
+    """ devuelve un dia sin clases o virtual con el nombre del curso, o None """
     with getConnection() as conn:
         return conn.execute("""
-            SELECT n.id,n.date,n.reason,c.name AS course
+            SELECT n.id,n.date,n.reason,n.kind,c.name AS course
             FROM noClass n JOIN courses c ON c.id=n.courseId
             WHERE n.id=?
         """,(noClassId,)).fetchone()
 
 def getUpcomingNoClass(todayText):
-    """ dias sin clases de hoy en adelante """
+    """ dias sin clases o virtuales de hoy en adelante """
     with getConnection() as conn:
         return conn.execute("""
-            SELECT n.id,n.date,n.reason,c.name AS course
+            SELECT n.id,n.date,n.reason,n.kind,c.name AS course
             FROM noClass n JOIN courses c ON c.id=n.courseId
             WHERE n.date>=? ORDER BY n.date,c.name
         """,(todayText,)).fetchall()
 
 def getDueNoClassReminders(nowText):
-    """ avisos de sin clases que ya tocan y no se han enviado """
+    """ avisos de sin clases o virtuales que ya tocan y no se han enviado """
     with getConnection() as conn:
         return conn.execute("""
-            SELECT n.id,n.date,n.reason,c.name AS course
+            SELECT n.id,n.date,n.reason,n.kind,c.name AS course
             FROM noClass n JOIN courses c ON c.id=n.courseId
             WHERE n.sent=0 AND n.remindAt IS NOT NULL AND n.remindAt<=?
         """,(nowText,)).fetchall()
+
+def getAllNoClass():
+    """ devuelve todos los dias sin clases o virtuales con el nombre del curso """
+    with getConnection() as conn:
+        return conn.execute("""
+            SELECT n.id,n.date,n.reason,n.kind,c.name AS course
+            FROM noClass n JOIN courses c ON c.id=n.courseId
+        """).fetchall()
 
 def markNoClassSent(noClassId):
     """ marca un aviso de sin clases como enviado """
@@ -253,12 +262,4 @@ def getAllAssignments():
         return conn.execute("""
             SELECT a.id,a.title,a.category,a.dueAt,a.weight,a.done,c.name AS course
             FROM assignments a JOIN courses c ON c.id=a.courseId
-        """).fetchall()
-
-def getAllNoClass():
-    """ devuelve todos los dias sin clases con el nombre del curso """
-    with getConnection() as conn:
-        return conn.execute("""
-            SELECT n.id,n.date,n.reason,c.name AS course
-            FROM noClass n JOIN courses c ON c.id=n.courseId
         """).fetchall()

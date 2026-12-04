@@ -38,6 +38,8 @@ helpText=(
     "SIN CLASES\n"
     "/sinclase curso | fecha | motivo - avisar que no hay clases\n"
     "  ej: /sinclase QA | 11/12/2026 | feriado\n"
+    "/virtual curso | fecha | motivo - no hay clase presencial pero si virtual\n"
+    "  ej: /virtual QA | 11/12/2026 | revisiones\n"
     f"  (te aviso la noche anterior, a las {reminders.noClassReminderHour}:00 hrs)\n"
     "/sinclases - ver los proximos dias sin clases\n"
     "/borrarsinclase id - borrar un dia sin clases (pide confirmacion)\n\n"
@@ -67,6 +69,13 @@ noClassUsage=(
     "uso: /sinclase curso | fecha | motivo (opcional)\n"
     "ejemplo: /sinclase QA | 11/12/2026 | feriado"
 )
+
+virtualUsage=(
+    "uso: /virtual curso | fecha | motivo (opcional)\n"
+    "ejemplo: /virtual QA | 11/12/2026 | lluvia"
+)
+
+dayKinds={"sinclase":"sin clases","virtual":"clase virtual"}
 
 editUsage=(
     "uso: /editar id | campo | valor (puedes repetir campo y valor)\n"
@@ -217,10 +226,11 @@ def buildReminderText(r,due):
     return f"⏰ {when}\n[{r['category']}] {r['course']} - {r['title']}\n{parsing.formatDate(due)}{weightText}"
 
 def buildNoClassText(n,day):
-    """ arma el texto del aviso de sin clases """
+    """ arma el texto del aviso de sin clases o clase virtual """
     delta=(day-datetime.now().date()).days
     when="mañana" if delta==1 else ("hoy" if delta==0 else "el "+parsing.formatDay(day))
     reasonText=f"\nmotivo: {n['reason']}" if n["reason"] else ""
+    if n["kind"]=="virtual":return f"💻 {when} la clase de {n['course']} es virtual\n{parsing.formatDay(day)}{reasonText}"
     return f"📢 {when} no hay clases de {n['course']}\n{parsing.formatDay(day)}{reasonText}"
 
 def fillMissingReminders():
@@ -299,13 +309,13 @@ async def helpCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     """ comando /help """
     await update.message.reply_text(helpText)
 
-@onlyOwner
-async def noClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
-    """ comando /sinclase curso | fecha | motivo """
+async def saveDayStatus(update:Update,kind):
+    """ guarda un dia sin clases o con clase virtual y programa su aviso """
+    usage=noClassUsage if kind=="sinclase" else virtualUsage
     raw=update.message.text.split(" ",1)
-    if len(raw)<2:return await update.message.reply_text(noClassUsage)
+    if len(raw)<2:return await update.message.reply_text(usage)
     parts=[p.strip() for p in raw[1].split("|")]
-    if len(parts)<2:return await update.message.reply_text(noClassUsage)
+    if len(parts)<2:return await update.message.reply_text(usage)
 
     # validar curso y fecha
     course,error=resolveCourse(parts[0])
@@ -319,12 +329,22 @@ async def noClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     reason=parts[2] if len(parts)>2 and parts[2] else None
     remindAt=reminders.buildNoClassReminder(day)
     remindText=remindAt.strftime("%Y-%m-%d %H:%M") if remindAt else None
-    noClassId=db.addNoClass(course["id"],day.strftime("%Y-%m-%d"),reason,remindText)
-    if noClassId is None:return await update.message.reply_text("ese dia sin clases ya estaba registrado")
+    noClassId=db.addNoClass(course["id"],day.strftime("%Y-%m-%d"),reason,remindText,kind)
+    if noClassId is None:return await update.message.reply_text("ese dia ya estaba registrado para ese curso")
 
     reasonText=f"\nmotivo: {reason}" if reason else ""
     noticeText="aviso: "+remindAt.strftime("%d/%m %I:%M %p") if remindAt else "sin aviso (la fecha esta muy cerca)"
-    await update.message.reply_text(f"guardado #{noClassId}\nsin clases de {course['name']}\n{parsing.formatDay(day)}{reasonText}\n\n{noticeText}")
+    await update.message.reply_text(f"guardado #{noClassId}\n{dayKinds[kind]} - {course['name']}\n{parsing.formatDay(day)}{reasonText}\n\n{noticeText}")
+
+@onlyOwner
+async def noClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /sinclase curso | fecha | motivo """
+    await saveDayStatus(update,"sinclase")
+
+@onlyOwner
+async def virtualCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /virtual curso | fecha | motivo """
+    await saveDayStatus(update,"virtual")
 
 @onlyOwner
 async def listNoClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
@@ -335,7 +355,7 @@ async def listNoClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     for r in rows:
         day=datetime.strptime(r["date"],"%Y-%m-%d").date()
         reasonText=f" - {r['reason']}" if r["reason"] else ""
-        lines.append(f"#{r['id']} {parsing.formatDay(day)} - {r['course']}{reasonText}")
+        lines.append(f"#{r['id']} [{dayKinds[r['kind']]}] {parsing.formatDay(day)} - {r['course']}{reasonText}")
     await update.message.reply_text("\n".join(lines))
 
 @onlyOwner
@@ -346,7 +366,7 @@ async def deleteNoClassCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
     if n is None:return await update.message.reply_text("no existe ese dia sin clases")
     day=datetime.strptime(n["date"],"%Y-%m-%d").date()
     await update.message.reply_text(
-        f"borrar el dia sin clases #{n['id']}?\n{n['course']} - {parsing.formatDay(day)}",
+        f"borrar este dia ({dayKinds[n['kind']]}) #{n['id']}?\n{n['course']} - {parsing.formatDay(day)}",
         reply_markup=confirmKeyboard("delN",n["id"])
     )
 
@@ -436,6 +456,8 @@ async def setupCommands(app:Application):
         BotCommand("sinclase","avisar que no hay clases"),
         BotCommand("sinclases","ver dias sin clases"),
         BotCommand("borrarsinclase","borrar un dia sin clases"),
+        BotCommand("virtual","avisar que una clase es virtual"),
+        BotCommand("borrarvirtual","borrar un dia con clases virtuales"),
         BotCommand("help","ver todos los comandos")
     ])
 
@@ -456,7 +478,8 @@ def main():
     app.add_handler(CommandHandler("borrarcurso",deleteCourseCmd))
     app.add_handler(CommandHandler("sinclase",noClassCmd))
     app.add_handler(CommandHandler("sinclases",listNoClassCmd))
-    app.add_handler(CommandHandler("borrarsinclase",deleteNoClassCmd))
+    app.add_handler(CommandHandler("virtual",virtualCmd))
+    app.add_handler(CommandHandler(["borrarsinclase","borrarvirtual"],deleteNoClassCmd))
     app.add_handler(CommandHandler("editar",editCmd))
     app.add_handler(CallbackQueryHandler(confirmCallback,pattern=r"^(delA:\d+|delC:\d+|delN:\d+|cancel)$"))
     app.job_queue.run_repeating(checkReminders,interval=60,first=5)

@@ -61,10 +61,17 @@ def events():
         })
     for n in db.getAllNoClass():
         alias=short.get(n["course"],n["course"])
+        title=f"🚫 Sin Clases {alias}" if n["kind"]=="sinclase" else f"💻 Clase Virtual {alias}"
         items.append({
-            "id":f"n{n['id']}","title":f"Sin clases {alias}","start":n["date"],"allDay":True,
-            "extendedProps":{"kind":"sinclase","course":n["course"],"short":alias,"done":False,"reason":n["reason"]}
+            "id":f"n{n['id']}","title":title,"start":n["date"],"allDay":True,
+            "extendedProps":{"kind":n["kind"],"course":n["course"],"short":alias,"done":False,"reason":n["reason"],"dayId":n["id"]}
         })
     return jsonify(items)
+
+@app.route("/api/day/<int:dayId>",methods=["DELETE"])
+def deleteDay(dayId):
+    """ borra un dia sin clases o virtual """
+    if not session.get("ok"):return jsonify({"ok":False}),401
+    return jsonify({"ok":db.deleteNoClass(dayId)>0})
 
 if __name__=="__main__":app.run(host=os.getenv("WEB_HOST","127.0.0.1"),port=8000)

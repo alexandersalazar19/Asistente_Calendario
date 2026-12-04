@@ -39,6 +39,8 @@ label{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:6px}
   .fc-dayGridMonth-view .fc-daygrid-day-top{justify-content:center}
   .fc-dayGridMonth-view .fc-daygrid-day-number{padding:4px 6px;font-size:12px}
   .fc-dayGridMonth-view .fc-daygrid-day.sel{box-shadow:inset 0 0 0 2px var(--accent);border-radius:10px}
+  .fc-dayGridMonth-view .fc-daygrid-day-events,.fc-dayGridMonth-view .fc-daygrid-event-harness,.fc-dayGridMonth-view .fc-daygrid-more-link{display:none!important}
+  .fc-dayGridMonth-view .dots{pointer-events:none}
 }
 .fc .fc-button-primary{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:10px;box-shadow:none!important;font-size:13px;font-weight:600;text-transform:capitalize}
 .fc .fc-button-primary:hover{background:var(--bg);color:var(--text)}
@@ -81,6 +83,9 @@ dialog::backdrop{background:rgba(2,6,23,.55);backdrop-filter:blur(3px)}
 .cCourse{font-size:12px;font-weight:800;color:var(--c)}
 .cTitle{font-size:15px;font-weight:600}
 .cMeta{font-size:12px;color:var(--muted)}
+.k-virtual.fc-daygrid-block-event{border-left-style:dashed!important}
+.card.virtual{border-left-style:dashed}
+.dDel{margin:10px 0 4px;padding:8px 14px;border:1px solid #ef4444;color:#ef4444;background:transparent;border-radius:10px;font-weight:700;cursor:pointer}
 </style>
 </head>
 <body>
@@ -98,7 +103,8 @@ dialog::backdrop{background:rgba(2,6,23,.55);backdrop-filter:blur(3px)}
 </div>
 <dialog id="info"><div class="dTop" id="dTop"></div><div class="dBody" id="infoBody"></div><button class="dBtn" onclick="info.close()">Cerrar</button></dialog>
 <script>
-const kinds={tarea:["Tareas","#3b82f6"],examen:["Examenes","#ef4444"],proyecto:["Proyectos","#8b5cf6"],revision:["Revisiones","#f59e0b"],otro:["Otros","#64748b"],sinclase:["Sin clases","#14b8a6"]};
+const kinds={tarea:["Tareas","#3b82f6"],examen:["Examenes","#ef4444"],proyecto:["Proyectos","#8b5cf6"],revision:["Revisiones","#f59e0b"],otro:["Otros","#64748b"],sinclase:["Sin Clases","#14b8a6"],virtual:["Clases Virtuales","#ec4899"]};
+const isDay=k=>k==="sinclase"||k==="virtual";
 const active=new Set(Object.keys(kinds));
 const isPhone=window.innerWidth<700;
 let all=[];
@@ -126,6 +132,40 @@ document.getElementById("showDone").onchange=()=>calendar.refetchEvents();
 const dayPanel=document.getElementById("dayPanel");
 let selected=new Date().toLocaleDateString("sv");
 
+// ventana de detalle de una actividad o dia especial
+function openInfo(e){
+  const p=e.extendedProps,day=isDay(p.kind);
+  const when=e.allDay?e.start.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"}):e.start.toLocaleString("es",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
+  const b=document.getElementById("infoBody");
+  b.replaceChildren();
+  const h=document.createElement("h3");h.textContent=e.title;b.append(h);
+  const lines=[kinds[p.kind][0]+" · "+when];
+  if(day)lines.push("Curso: "+p.course);
+  if(p.weight!=null)lines.push("Peso: "+p.weight+"%");
+  if(p.reason)lines.push("Motivo: "+p.reason);
+  if(p.num)lines.push("ID: #"+p.num+(p.done?" · hecha":""));
+  if(day)lines.push("ID: #"+p.dayId);
+  lines.forEach(t=>{const x=document.createElement("p");x.textContent=t;b.append(x)});
+
+  // borrar (solo sin clases y virtuales), con doble toque para confirmar
+  if(day){
+    const del=document.createElement("button");
+    del.className="dDel";del.textContent="Borrar";
+    del.onclick=()=>{
+      if(del.dataset.sure!=="1"){del.dataset.sure="1";del.textContent="Toca de nuevo para confirmar";return}
+      fetch("/api/day/"+p.dayId,{method:"DELETE"}).then(r=>r.json()).then(r=>{
+        if(!r.ok)return;
+        all=all.filter(x=>x.id!=="n"+p.dayId);
+        document.getElementById("info").close();
+        calendar.refetchEvents();
+      });
+    };
+    b.append(del);
+  }
+  document.getElementById("dTop").style.setProperty("--c",kinds[p.kind][1]);
+  document.getElementById("info").showModal();
+}
+
 function renderDay(){
   dayPanel.replaceChildren();
   const d=new Date(selected+"T00:00");
@@ -133,11 +173,13 @@ function renderDay(){
   const list=calendar.getEvents().filter(e=>e.startStr.slice(0,10)===selected).sort((a,b)=>a.start-b.start);
   if(!list.length)dayPanel.append(mk("empty","Nada para este dia"));
   list.forEach(e=>{
-    const p=e.extendedProps,sc=p.kind==="sinclase";
-    const card=mk("card"+(p.done?" done":""),"");
+    const p=e.extendedProps,sc=isDay(p.kind);
+    const card=mk("card "+p.kind+(p.done?" done":""),"");
     card.style.setProperty("--c",kinds[p.kind][1]);
+    card.style.cursor="pointer";
+    card.onclick=()=>openInfo(e);
     const time=e.allDay?"Todo el dia":e.start.toLocaleTimeString("es",{hour:"numeric",minute:"2-digit"});
-    card.append(mk("cTime",time),mk("cCourse",sc?"Sin clases "+p.short:p.course));
+    card.append(mk("cTime",time),mk("cCourse",sc?e.title:p.course));
     const body=sc?(p.reason||""):e.title.slice(p.course.length+2);
     if(body)card.append(mk("cTitle",body));
     if(p.weight!=null)card.append(mk("cMeta","Peso "+p.weight+"%"));
@@ -219,27 +261,13 @@ const calendar=new FullCalendar.Calendar(document.getElementById("cal"),{
     // mes y semana: curso arriba y titulo abajo
     const el=document.createElement("div");
     el.className="ev";
-    const sc=p.kind==="sinclase";
-    el.append(mk("c",(a.timeText?a.timeText+" · ":"")+(sc?"Sin clases "+p.short:p.course)));
+    const sc=isDay(p.kind);
+    el.append(mk("c",(a.timeText?a.timeText+" · ":"")+(sc?a.event.title:p.course)));
     const body=sc?(p.reason||""):a.event.title.slice(p.course.length+2);
     if(body)el.append(mk("b",body));
     return{domNodes:[el]};
   },
-  eventClick:i=>{
-    const p=i.event.extendedProps;
-    const when=i.event.allDay?i.event.start.toLocaleDateString("es",{weekday:"long",day:"numeric",month:"long"}):i.event.start.toLocaleString("es",{weekday:"long",day:"numeric",month:"long",hour:"numeric",minute:"2-digit"});
-    const b=document.getElementById("infoBody");
-    b.replaceChildren();
-    const h=document.createElement("h3");h.textContent=i.event.title;b.append(h);
-    const lines=[kinds[p.kind][0]+" · "+when];
-    if(p.weight!=null)lines.push("Peso: "+p.weight+"%");
-    if(p.reason)lines.push("Motivo: "+p.reason);
-    if(p.kind==="sinclase")lines.push("Curso: "+p.course);
-    if(p.num)lines.push("ID: #"+p.num+(p.done?" · hecha":""));
-    lines.forEach(t=>{const e=document.createElement("p");e.textContent=t;b.append(e)});
-    document.getElementById("dTop").style.setProperty("--c",kinds[p.kind][1]);
-    document.getElementById("info").showModal();
-  }
+  eventClick:i=>openInfo(i.event)
 });
 calendar.render();
 
