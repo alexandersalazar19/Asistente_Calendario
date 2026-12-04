@@ -1,0 +1,14 @@
+[Unit]
+Description=Asistente de Calendario (pagina web)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=__USER__
+WorkingDirectory=__DIR__
+ExecStart=__DIR__/.venv/bin/python web.py
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
