@@ -3,7 +3,7 @@ import logging
 from datetime import datetime
 from functools import wraps
 from dotenv import load_dotenv
-from telegram import InlineKeyboardButton,InlineKeyboardMarkup,Update
+from telegram import BotCommand,InlineKeyboardButton,InlineKeyboardMarkup,Update
 from telegram.ext import Application,CallbackQueryHandler,CommandHandler,ContextTypes
 import db
 import parsing
@@ -16,6 +16,34 @@ if token is None:raise SystemExit("falta TELEGRAM_TOKEN en el .env")
 if ownerId==0:raise SystemExit("falta OWNER_ID en el .env")
 
 logging.basicConfig(format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",level=logging.INFO)
+
+helpText=(
+    "comandos disponibles\n\n"
+    "ENTREGAS\n"
+    "/nueva curso | titulo | categoria | fecha | peso\n"
+    "  ej: /nueva QA | Lab 3 | lab | 10/12/2026 11:45 pm | 5\n"
+    "  (el peso es opcional; sin hora se usa 11:59 pm)\n"
+    "/lista - pendientes ordenadas por fecha\n"
+    "/hecho id - marcar una entrega como hecha\n"
+    "/borrar id - borrar una entrega (pide confirmacion)\n\n"
+    "CURSOS\n"
+    "/curso nombre | alias1,alias2\n"
+    "  ej: /curso Sistemas Operativos | SO\n"
+    "/alias curso | alias1,alias2 - agregar alias a un curso\n"
+    "/cursos - ver cursos y sus alias\n"
+    "/borrarcurso curso - borra el curso y sus entregas (pide confirmacion)\n"
+    "en cualquier comando el curso se puede escribir con su nombre o su alias\n\n"
+    "CATEGORIAS (se reconocen sinonimos)\n"
+    "tarea: lab, foro, lectura, video, resumen, ensayo\n"
+    "examen: parcial, quiz, prueba\n"
+    "proyecto: avance, etapa\n"
+    "revision: reunion, defensa, presentacion\n"
+    "otro: lo que no encaje en las anteriores\n\n"
+    "FECHAS\n"
+    "10/12/2026 | 10/12/2026 8:00 am | viernes 18 de diciembre 8am | en 2 horas\n\n"
+    "AVISOS\n"
+    f"automaticos a las {reminders.reminderHour}:00 am segun la categoria, y {reminders.hoursBefore} hora antes\n"
+)
 
 newUsage=(
     "uso: /nueva curso | titulo | categoria | fecha | peso (opcional)\n"
@@ -38,7 +66,7 @@ def onlyOwner(func):
 @onlyOwner
 async def start(update:Update,context:ContextTypes.DEFAULT_TYPE):
     """ comando /start """
-    await update.message.reply_text("hola! soy tu asistente de calendario")
+    await update.message.reply_text("Hola! Soy tu asistente de calendario\nEscribe /help para ver los comandos")
 
 @onlyOwner
 async def addCourseCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
@@ -216,11 +244,31 @@ async def confirmCallback(update:Update,context:ContextTypes.DEFAULT_TYPE):
     deleted=db.deleteAssignment(int(itemId)) if action=="delA" else db.deleteCourse(int(itemId))
     await query.edit_message_text("borrado" if deleted else "ya no existia")
 
+@onlyOwner
+async def helpCmd(update:Update,context:ContextTypes.DEFAULT_TYPE):
+    """ comando /help """
+    await update.message.reply_text(helpText)
+
+async def setupCommands(app:Application):
+    """ registra el menu de comandos que aparece al escribir / """
+    await app.bot.set_my_commands([
+        BotCommand("lista","ver entregas pendientes"),
+        BotCommand("nueva","guardar una entrega nueva"),
+        BotCommand("hecho","marcar una entrega como hecha"),
+        BotCommand("borrar","borrar una entrega"),
+        BotCommand("cursos","ver tus cursos y alias"),
+        BotCommand("curso","agregar un curso"),
+        BotCommand("alias","agregar alias a un curso"),
+        BotCommand("borrarcurso","borrar un curso"),
+        BotCommand("help","ver todos los comandos")
+    ])
+
 def main():
     """ punto de entrada del bot """
     db.initDb()
     fillMissingReminders()
-    app=Application.builder().token(token).build()
+    app=Application.builder().token(token).post_init(setupCommands).build()
+    app.add_handler(CommandHandler(["help","ayuda"],helpCmd))
     app.add_handler(CommandHandler("start",start))
     app.add_handler(CommandHandler("curso",addCourseCmd))
     app.add_handler(CommandHandler("alias",addAliasCmd))
